@@ -1,46 +1,105 @@
-# Getting Started with Create React App
+# 🐳 Containerize a React app
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+	The goal of this project is to see how to use docker to both build and serve a react app
 
-## Available Scripts
+=> The following text is how I made it step by step
 
-In the project directory, you can run:
+## Setting up react app
 
-### `npm start`
+First I encountered an issue while trying the basic command:
+```sh
+npx create-react-app --tempate typescript
+```
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in the browser.
+**The cause** : *My file C:/Users/everv/.npmrc* contains "allow-script=azure-fonction-core-tools". npx transmits this setting at installation that's runned by create-react-app and npm refuses the project
 
-The page will reload if you make edits.\
-You will also see any lint errors in the console.
+**The solution** : 
+```sh
+$env:NPM_CONFIG_USERCONFIG = "$env:TEMP\empty.npmrc"
 
-### `npm test`
+npx create-react-app --template typescript .
+```
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+## Building and Serving the react app
+	In this section how we can build our react app, what is the output of this process and how we can serve this locally by using a server that is not our webpack development server
 
-### `npm run build`
+As we can see when doing npm start, it says *To create a production build, use npm run build*
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+So we can run our build by :
+```sh
+npm run build
+```
+=> this creates a build folder inwhich there's all the file needed for our build, 
+=> This is a set of static files that we can use to run our server
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+```sh
+npm http-server@14.1.1 build
+```
+	This will allow us to run our serve locally but it's static file not as the dev so to get the updated project just run npm run build and initialize the server once again
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+## Creating a Dockerfile
 
-### `npm run eject`
+Now let's create the dockerfile and .dockerignore
 
-**Note: this is a one-way operation. Once you `eject`, you can’t go back!**
+```dockerfile
+# 1. Build our production bundle
+FROM node:22-alpine
 
-If you aren’t satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+WORKDIR /app
 
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you’re on your own.
+COPY package*.json .
+RUN npm ci
 
-You don’t have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn’t feel obligated to use this feature. However we understand that this tool wouldn’t be useful if you couldn’t customize it when you are ready for it.
+COPY . .
+RUN npm run build
 
-## Learn More
+# 2. Serve the bundle with a http server
+```
 
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
 
-To learn React, check out the [React documentation](https://reactjs.org/).
+```.dockerignore
+node_modules
+build
+```
+
+Now we can build our image and check if the react app has been built properly
+
+```sh
+docker build -t react-app:alpine .
+```
+
+**Problem** : On my computer, Node 24 with npm 11 has created package-lock.json, in the container we're using node22 that uses npm 10 so it reads differently and looking for a missing file
+
+**Solution** : using the node:24-alpine
+
+
+Now we'll do the second part, serve the bundle with http server
+
+```Dockerfile
+# 1. Build our production bundle
+FROM node:24-alpine AS build
+
+WORKDIR /app
+
+COPY package*.json .
+RUN npm ci
+
+COPY . .
+RUN npm run build
+
+# 2. Serve the bundle with a http server
+FROM nginx:1.27.0
+
+COPY --from=build /app/build /usr/share/nginx/html
+
+```
+
+Let's build it and run again
+
+```sh
+docker build -t react-app:nginx .
+
+docker run -d -p 9000:80 react-app:nginx
+```
+
+Project Done
